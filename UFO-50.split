@@ -1,0 +1,377 @@
+// UFO 50 - #23 Onion Delivery (internal ID 32, SHAD.UFO) autosplitter - test version.
+//
+// * Splits every time o32_Mas.dayNumber increases (and once on victory->summary).
+// * Game Time = the in-game timer shown when you finish:
+//       IGT(ms) = global.speedRunPrevious
+//                 + (oController.totalTime / 1000 - global.timeStampSpeedRun)
+//   It is frozen when the run ends (victory screen confirmed, state 8 -> 9).
+// * isLoading always true. No reset. print() output shows discovery steps.
+//
+// Structures are found with signature scans; no hard-coded addresses.
+
+// ---------------------------------------------------------------- configuration
+
+/// Object whose instance holds the game's progress variables.
+let masObjectName = "o32_Mas"
+/// Variable that increases when a day is completed.
+let progressVarName = "dayNumber"
+/// Variable holding the game's state machine value.
+let stateVarName = "state"
+
+// GAMESTATE enum of o32_Mas.
+let stateSetup = 0.0
+let stateVictory = 8.0
+let stateSummary = 9.0
+
+settings {
+    "Split when the run ends" => splitOnVictory: true,
+    /// On: the run ends when the "WEEK FINISHED" screen appears (state VICTORY).
+    /// Off: it ends when you press the button there, which is the exact moment
+    /// the game saves its own best time (so the value matches the game's record,
+    /// but includes the time spent waiting on that screen).
+    "End the run when the victory screen appears" => endOnVictoryScreen: false,
+}
+
+// ---------------------------------------------------------------- runtime globals
+
+/// GameMaker hash-map keys are the string-table index plus this constant.
+let keyBase: i64 = 0x186A0
+
+let discovered = false
+let stringsRoot: address = 0x0
+let globalsRoot: address = 0x0
+let objectsRoot: address = 0x0
+
+/// Variable keys: 0 speedRunPrevious, 1 timeStampSpeedRun, 2 totalTime,
+/// 3 progress variable, 4 state variable.
+let keys: [i64; 5] = [-1, -1, -1, -1, -1]
+/// Last slot at which each variable was seen in its hash map.
+let hints: [i64; 5] = [-1, -1, -1, -1, -1]
+
+let controllerProp: address = 0x0
+let masProp: address = 0x0
+
+/// Last good in-game time (ms) and the value frozen when the run ended.
+let lastIgt = 0.0
+let frozenIgt = 0.0
+let isFrozen = false
+
+// ---------------------------------------------------------------- state
+
+state "ufo50.exe" {
+    igt: f64? = readIgt();
+    progress: f64? = readMasVar(3);
+    gameState: f64? = readMasVar(4);
+}
+
+// ---------------------------------------------------------------- memory helpers
+
+/// Returns the first live instance of the object whose properties are at `prop`.
+/// Returns whether the run just ended according to the chosen setting.
+fn runEnded(oldState: f64, state: f64) -> bool {
+    if settings.endOnVictoryScreen {
+        return oldState != stateVictory && state == stateVictory
+    }
+    return oldState == stateVictory && state == stateSummary
+}
+
+fn firstInstance(prop: address) -> address? {
+    if prop == 0 {
+        return None
+    }
+    let node = process.read<address>(prop.add(0x68)) else return None
+    if node == 0 {
+        return None
+    }
+    let inst = process.read<address>(node.add(0x10)) else return None
+    if inst == 0 {
+        return None
+    }
+    return inst
+}
+
+/// Reads a numeric GameMaker variable from an instance's variable map.
+fn readVar(inst: address, key: i64, which: u32) -> f64? {
+    if key < 0 {
+        return None
+    }
+    let map = process.read<address>(inst.add(8)) else return None
+    if map == 0 {
+        return None
+    }
+    let mask = process.read<u32>(map.add(8)) else return None
+    if mask > 0xFFFF {
+        return None
+    }
+    let elems = process.read<address>(map.add(0x10)) else return None
+    if elems == 0 {
+        return None
+    }
+
+    let hint = hints[which]
+    if hint >= 0 && hint <= mask as i64 {
+        let found = valueAtSlot(elems, hint, key)
+        if found != None {
+            return found
+        }
+    }
+    for i in 0u32..=mask {
+        let found = valueAtSlot(elems, i as i64, key)
+        if found != None {
+            hints[which] = i as i64
+            return found
+        }
+    }
+    return None
+}
+
+/// Reads the RValue stored at one hash-map slot if the slot holds `key`.
+fn valueAtSlot(elems: address, slot: i64, key: i64) -> f64? {
+    let slotAddress = elems.offset(slot * 16)
+    let slotKey = process.read<i32>(slotAddress.add(8)) else return None
+    if slotKey as i64 != key {
+        return None
+    }
+    let rvalue = process.read<address>(slotAddress) else return None
+    if rvalue == 0 {
+        return None
+    }
+    let rawKind = process.read<u32>(rvalue.add(0xC)) else return None
+    let kind = rawKind % 0x1000000
+    if kind == 0 {
+        return process.read<f64>(rvalue) else return None
+    }
+    if kind == 7 || kind == 13 {
+        let n32 = process.read<i32>(rvalue) else return None
+        return n32 as f64
+    }
+    if kind == 10 {
+        let n64 = process.read<i64>(rvalue) else return None
+        return n64 as f64
+    }
+    return None
+}
+
+fn readIgt() -> f64? {
+    if !discovered {
+        return None
+    }
+    let globals = process.read<address>(globalsRoot) else return None
+    if globals == 0 {
+        return None
+    }
+    let controller = firstInstance(controllerProp) else return None
+    let previous = readVar(globals, keys[0], 0) else return None
+    let stamp = readVar(globals, keys[1], 1) else return None
+    let total = readVar(controller, keys[2], 2) else return None
+    return previous + total / 1000.0 - stamp
+}
+
+fn readMasVar(which: u32) -> f64? {
+    if !discovered {
+        return None
+    }
+    let inst = firstInstance(masProp) else return None
+    return readVar(inst, keys[which], which)
+}
+
+// ---------------------------------------------------------------- discovery
+
+/// Reads a C string, retrying with shorter reads in case the longer read
+/// would cross into an unmapped page.
+fn readName(pointer: address) -> String {
+    let a = process.readUtf8(pointer, 48) else ""
+    if a != "" {
+        return a
+    }
+    let b = process.readUtf8(pointer, 24) else ""
+    if b != "" {
+        return b
+    }
+    let c = process.readUtf8(pointer, 16) else ""
+    if c != "" {
+        return c
+    }
+    return process.readUtf8(pointer, 8) else ""
+}
+
+/// Finds the string-table indices of every variable name we need.
+/// Returns false if some names are missing (e.g. the game is still booting).
+fn findKeys() -> bool {
+    let table = process.read<address>(stringsRoot) else return false
+    let count = process.read<u32>(stringsRoot.offset(-4)) else return false
+    if table == 0 || count == 0 || count > 0x400000 {
+        return false
+    }
+    let wanted = [
+        "speedRunPrevious",
+        "timeStampSpeedRun",
+        "totalTime",
+        progressVarName,
+        stateVarName,
+    ]
+    for r in 0u32..<5 {
+        keys[r] = -1
+    }
+    let found = 0
+    for i in 0u32..<count {
+        let pointer = process.read<address>(table.add(i as u64 * 8)) else continue
+        if pointer == 0 {
+            continue
+        }
+        let text = readName(pointer)
+        for w in 0u32..<5 {
+            if keys[w] < 0 && text == wanted[w] {
+                keys[w] = i as i64 + keyBase
+                found += 1
+            }
+        }
+        if found == 5 {
+            return true
+        }
+    }
+    return found == 5
+}
+
+/// Finds the property block of the named object in the object hash map.
+fn findObjectProp(name: String) -> address {
+    let table = process.read<address>(objectsRoot) else return 0x0
+    if table == 0 {
+        return 0x0
+    }
+    let elems = process.read<address>(table) else return 0x0
+    let mask = process.read<u32>(table.add(8)) else return 0x0
+    let used = process.read<u32>(table.add(0xC)) else 0
+    if elems == 0 || mask > 0xFFFF || used > 0x40000 {
+        return 0x0
+    }
+    // The table is indexed by object id and can hold more entries than the
+    // hash mask suggests, so walk max(mask + 1, used) entries.
+    let total = mask + 1
+    if used > total {
+        total = used
+    }
+    let seen = 0
+    for i in 0u32..<total {
+        let head = process.read<address>(elems.add(i as u64 * 16)) else continue
+        // Slots hold the head of a chain; the next object is at +8.
+        let object = head
+        let steps = 0
+        while object != 0 && steps < 512 {
+            steps += 1
+            let prop = process.read<address>(object.add(0x18)) else break
+            if prop == 0 {
+                break
+            }
+            let namePointer = process.read<address>(prop) else break
+            if namePointer == 0 {
+                break
+            }
+            let objectName = readName(namePointer)
+            if objectName == "" {
+                break
+            }
+            seen += 1
+            if seen <= 3 {
+                print(`object sample: slot {i} name '{objectName}'`)
+            }
+            if objectName == name {
+                return prop
+            }
+            object = process.read<address>(object.add(8)) else 0x0
+        }
+    }
+    print(`object '{name}' not found; objects seen: {seen}, mask: {mask}, used: {used}`)
+    return 0x0
+}
+
+onAttach {
+    discovered = false
+    for i in 0u32..<5 {
+        keys[i] = -1
+        hints[i] = -1
+    }
+    lastIgt = 0.0
+    frozenIgt = 0.0
+    isFrozen = false
+
+    let module = await process.mainModule()
+    print("scanning signatures...")
+    let stringsSig = await module.scan(sig"48 8B 05 ?? ?? ?? ?? 4A 8B BC C0")
+    let globalsSig = await module.scan(sig"48 8B 1D ?? ?? ?? ?? 33 ED 48 85 DB")
+    let objectsSig = await module.scan(sig"4C 8B 25 ?? ?? ?? ?? 33 F6")
+    stringsRoot = retry process.readRelative32(stringsSig + 3)
+    globalsRoot = retry process.readRelative32(globalsSig + 3)
+    objectsRoot = retry process.readRelative32(objectsSig + 3)
+    print(`signatures ok: strings {stringsRoot} globals {globalsRoot} objects {objectsRoot}`)
+
+    // The runner fills these tables while the game boots, so keep trying.
+    while true {
+        if findKeys() {
+            print(`variable keys: {keys[0]} {keys[1]} {keys[2]} {keys[3]} {keys[4]}`)
+            let controller = findObjectProp("oController")
+            let mas = findObjectProp(masObjectName)
+            if controller != 0 && mas != 0 {
+                controllerProp = controller
+                masProp = mas
+                break
+            }
+            print("object not found yet")
+        } else {
+            print("variable names not found yet")
+        }
+        for _i in 0u32..<120 {
+            await nextTick()
+        }
+    }
+    discovered = true
+    print("discovery complete")
+}
+
+// ---------------------------------------------------------------- timer logic
+
+whileAttached {
+    let state = current.gameState else -1.0
+    let oldState = old.gameState else -1.0
+
+    // Freeze the in-game time at the moment the run ends.
+    if runEnded(oldState, state) {
+        frozenIgt = current.igt else lastIgt
+        isFrozen = true
+    }
+    if state == stateSetup {
+        isFrozen = false
+    }
+}
+
+start {
+    let state = current.gameState else return false
+    let oldState = old.gameState else return false
+    return oldState == stateSetup && state != stateSetup
+}
+
+split {
+    let oldDay = old.progress else return false
+    let day = current.progress else return false
+    if day > oldDay {
+        return true
+    }
+    if settings.splitOnVictory {
+        let oldState = old.gameState else return false
+        let state = current.gameState else return false
+        return runEnded(oldState, state)
+    }
+    return false
+}
+
+isLoading {
+    return true
+}
+
+gameTime {
+    if isFrozen {
+        return Duration.fromMilliseconds(frozenIgt)
+    }
+    lastIgt = current.igt else lastIgt
+    return Duration.fromMilliseconds(lastIgt)
+}
