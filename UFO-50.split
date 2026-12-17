@@ -24,12 +24,9 @@ let stateVictory = 8.0
 let stateSummary = 9.0
 
 settings {
-    "Split when the run ends" => splitOnVictory: true,
-    /// On: the run ends when the "WEEK FINISHED" screen appears (state VICTORY).
-    /// Off: it ends when you press the button there, which is the exact moment
-    /// the game saves its own best time (so the value matches the game's record,
-    /// but includes the time spent waiting on that screen).
-    "End the run when the victory screen appears" => endOnVictoryScreen: false,
+    "Split when the day changes" => splitOnDay: true,
+    /// The last day does not change the day number, so the run end gets its own split.
+    "Split when end popup Day1~7 Total menu" => splitOnVictory: true,
 }
 
 // ---------------------------------------------------------------- runtime globals
@@ -67,11 +64,9 @@ state "ufo50.exe" {
 // ---------------------------------------------------------------- memory helpers
 
 /// Returns the first live instance of the object whose properties are at `prop`.
-/// Returns whether the run just ended according to the chosen setting.
+/// The run ends when the button is pressed on the victory screen: this is the
+/// exact moment the game saves its own time.
 fn runEnded(oldState: f64, state: f64) -> bool {
-    if settings.endOnVictoryScreen {
-        return oldState != stateVictory && state == stateVictory
-    }
     return oldState == stateVictory && state == stateSummary
 }
 
@@ -353,7 +348,7 @@ start {
 split {
     let oldDay = old.progress else return false
     let day = current.progress else return false
-    if day > oldDay {
+    if settings.splitOnDay && day > oldDay {
         return true
     }
     if settings.splitOnVictory {
