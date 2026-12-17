@@ -57,11 +57,11 @@ let gameNames = [
 
 settings {
     "Onion Delivery" {
-        "Split when the day changes" => onion_splitDay: true,
+        "Split when the day changes" => onion_splitDay: false,
         /// Every time an onion is delivered at a red circle (e.g. 04/05 -> 05/05).
         "Split when delivering an onion (red circle)" => onion_splitDelivery: false,
         /// The last day does not change the day number, so the end gets its own split.
-        "Split when end popup Day1~7 Total menu" => onion_splitEnd: true,
+        "Split when end popup Day1~7 Total menu" => onion_splitEnd: false,
     },
 }
 
