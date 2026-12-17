@@ -62,6 +62,8 @@ settings {
         "Split when delivering an onion (red circle)" => onion_splitDelivery: false,
         /// The last day does not change the day number, so the end gets its own split.
         "Split when end popup Day1~7 Total menu" => onion_splitEnd: false,
+        /// Every time the total number of delivered onions (all days) reaches a multiple of 10.
+        "Split for every 10 onions delivered" => onion_splitEvery10: false,
     },
 }
 
@@ -121,6 +123,13 @@ fn onionSplit() -> bool {
         && prevD[0] >= 0.0
         && nowV[0] == prevV[0]
         && nowD[0] > prevD[0]
+    {
+        return true
+    }
+    if settings.onion_splitEvery10
+        && prevD[1] >= 0.0
+        && nowD[1] >= 0.0
+        && (nowD[1] / 10.0) as i64 > (prevD[1] / 10.0) as i64
     {
         return true
     }
