@@ -1,35 +1,171 @@
-// UFO 50 - #23 Onion Delivery (internal ID 32, SHAD.UFO) autosplitter - test version.
+// UFO 50 autosplitter (GameMaker YYC). Currently supports:
+//   #23 Onion Delivery (internal ID 32)
 //
-// * Splits every time o32_Mas.dayNumber increases (and once on victory->summary).
-// * Game Time = the in-game timer shown when you finish:
-//       IGT(ms) = global.speedRunPrevious
-//                 + (oController.totalTime / 1000 - global.timeStampSpeedRun)
-//   It is frozen when the run ends (victory screen confirmed, state 8 -> 9).
-// * isLoading always true. No reset. print() output shows discovery steps.
+// How it is organised (to add a game, only touch the three marked places):
+//   1. GAMES table        - which object/variables the game needs.
+//   2. SETTINGS           - one group of settings per game.
+//   3. PER-GAME LOGIC     - start / split / run-ended rules (one section per game).
+// Everything else (finding the game's memory, detecting which game is running,
+// the in-game time) is generic and does not need to change.
 //
-// Structures are found with signature scans; no hard-coded addresses.
+// Game Time is the in-game timer UFO 50 itself saves as your record:
+//     IGT(ms) = global.speedRunPrevious
+//               + (oController.totalTime / 1000 - global.timeStampSpeedRun)
+// It is frozen when the game decides the run is over (see runEnded).
+// isLoading is always true so LiveSplit uses the Game Time returned here.
+// No reset is performed.
+//
+// No hard-coded addresses: the GameMaker runner structures are found with
+// signature scans, so it should survive updates and work under Proton.
 
-// ---------------------------------------------------------------- configuration
+// ============================================================ 1. GAMES table
 
-/// Object whose instance holds the game's progress variables.
-let masObjectName = "o32_Mas"
-/// Variable that increases when a day is completed.
-let progressVarName = "dayNumber"
-/// Variable holding the game's state machine value.
-let stateVarName = "state"
-
-// GAMESTATE enum of o32_Mas.
-let stateSetup = 0.0
-let stateVictory = 8.0
-let stateSummary = 9.0
-
-settings {
-    "Split when the day changes" => splitOnDay: true,
-    /// The last day does not change the day number, so the run end gets its own split.
-    "Split when end popup Day1~7 Total menu" => splitOnVictory: true,
+/// One supported game.
+struct GameDef {
+    /// Internal ID (global.currGameID, the number in the object prefix, e.g. o32_).
+    id: i64,
+    /// Object whose instance holds the game's progress variables.
+    object: String,
+    /// Variable names, read into slots 0..5 in this order.
+    vars: [String],
 }
 
-// ---------------------------------------------------------------- runtime globals
+let games = [
+    GameDef {
+        id: 32, // Onion Delivery
+        object: "o32_Mas",
+        vars: ["dayNumber", "state", "statePortrait", "onionsDelivered"],
+    },
+]
+
+/// Internal ID -> name (for the "Game" variable shown on the layout).
+let gameNames = [
+    "", "Mortol II", "Attactics", "Campanella", "Camouflage", "Devilition",
+    "Golfaria", "Vainger", "Campanella 3", "Fist Hell", "Porgy", "Mooncat",
+    "Grimstone", "Rail Heist", "Quibble Race", "Velgress", "Warptank",
+    "Star Waspir", "Block Koala", "Divers", "Bug Hunter", "Waldorf's Journey",
+    "Bushido Ball", "Pingolf", "Rakshasa", "Combatants", "Kick Club",
+    "Magic Garden", "The Big Bell Race", "Mortol", "Overbold", "Elfazar's Hat",
+    "Onion Delivery", "Lords of Diskonia", "Ninpek", "Valbrace", "Party House",
+    "Pilot Quest", "Campanella 2", "Night Manor", "Barbuta", "Mini & Max",
+    "Hyper Contender", "Hot Foot", "Rock On! Island", "Cyber Owls",
+    "Caramel Caramel", "Seaside Drive", "Planet Zoldath", "Paint Chase",
+    "Avianos", "Miasma Tower",
+]
+
+// ============================================================ 2. SETTINGS
+
+settings {
+    "Onion Delivery" {
+        "Split when the day changes" => onion_splitDay: true,
+        /// Every time an onion is delivered at a red circle (e.g. 04/05 -> 05/05).
+        "Split when delivering an onion (red circle)" => onion_splitDelivery: false,
+        /// The last day does not change the day number, so the end gets its own split.
+        "Split when end popup Day1~7 Total menu" => onion_splitEnd: true,
+    },
+}
+
+// ============================================================ 3. PER-GAME LOGIC
+//
+// Values available to the rules (-1 when unreadable):
+//   nowId / prevId       current / previous game id
+//   nowV[i] / prevV[i]   slot i of games[].vars, now / previous tick
+//   nowD[i] / prevD[i]   values computed by that game's derive function
+
+// ---- Onion Delivery (32) -------------------------------------------------
+// Slots: 0 dayNumber, 1 state, 2 statePortrait, 3 onionsDelivered (array)
+// Derived: 0 onionsDelivered[dayNumber], 1 total onions over the 7 days.
+
+// o32_Mas GAMESTATE values.
+let onionStateSetup = 0.0
+let onionStateVictory = 8.0
+let onionStateSummary = 9.0
+/// Onions delivered per day are stored for days 0..6.
+let onionDays: u32 = 7
+
+let onionLastTotal = -1.0
+
+fn onionDerive() {
+    let day = nowV[0]
+    if day >= 0.0 && day < 7.0 {
+        nowD[0] = readGameArray(3, day as u32) else -1.0
+    }
+    let total = 0.0
+    let valid = true
+    for i in 0u32..<onionDays {
+        let part = readGameArray(3, i) else -1.0
+        if part < 0.0 {
+            valid = false
+        } else {
+            total += part
+        }
+    }
+    if valid {
+        nowD[1] = total
+        if total != onionLastTotal {
+            onionLastTotal = total
+            setVariable("Onions", total as i64)
+        }
+    }
+}
+
+fn onionStart() -> bool {
+    return prevV[1] == onionStateSetup && nowV[1] > onionStateSetup
+}
+
+fn onionSplit() -> bool {
+    if settings.onion_splitDay && prevV[0] >= 0.0 && nowV[0] > prevV[0] {
+        return true
+    }
+    if settings.onion_splitDelivery
+        && prevD[0] >= 0.0
+        && nowV[0] == prevV[0]
+        && nowD[0] > prevD[0]
+    {
+        return true
+    }
+    if settings.onion_splitEnd && onionRunEnded() {
+        return true
+    }
+    return false
+}
+
+/// The run ends when the button is pressed on the victory screen: this is the
+/// exact moment the game saves its own time.
+fn onionRunEnded() -> bool {
+    return prevV[1] == onionStateVictory && nowV[1] == onionStateSummary
+}
+
+// ---- dispatch (add one line per game) -------------------------------------
+
+fn gameDerive() {
+    if nowId == 32.0 {
+        onionDerive()
+    }
+}
+
+fn gameStart() -> bool {
+    if nowId == 32.0 {
+        return onionStart()
+    }
+    return false
+}
+
+fn gameSplit() -> bool {
+    if nowId == 32.0 {
+        return onionSplit()
+    }
+    return false
+}
+
+fn gameRunEnded() -> bool {
+    if nowId == 32.0 {
+        return onionRunEnded()
+    }
+    return false
+}
+
+// ============================================================ generic engine
 
 /// GameMaker hash-map keys are the string-table index plus this constant.
 let keyBase: i64 = 0x186A0
@@ -39,36 +175,39 @@ let stringsRoot: address = 0x0
 let globalsRoot: address = 0x0
 let objectsRoot: address = 0x0
 
-/// Variable keys: 0 speedRunPrevious, 1 timeStampSpeedRun, 2 totalTime,
-/// 3 progress variable, 4 state variable.
-let keys: [i64; 5] = [-1, -1, -1, -1, -1]
-/// Last slot at which each variable was seen in its hash map.
-let hints: [i64; 5] = [-1, -1, -1, -1, -1]
-
+/// 0 speedRunPrevious, 1 timeStampSpeedRun, 2 totalTime, 3 currGameID.
+let commonKeys: [i64; 4] = [-1, -1, -1, -1]
 let controllerProp: address = 0x0
-let masProp: address = 0x0
 
-/// Last good in-game time (ms) and the value frozen when the run ended.
+/// Active game (index into games, -1 when none / unknown) and its variables.
+let activeIdx: i64 = -1
+let activeReady = false
+let activeProp: address = 0x0
+let gameKeys: [i64; 6] = [-1, -1, -1, -1, -1, -1]
+
+/// Name search scratch space.
+let wantedNames: [String; 6] = ["", "", "", "", "", ""]
+let foundKeys: [i64; 6] = [-1, -1, -1, -1, -1, -1]
+
+/// Last slot at which each variable was seen (0..5 game slots, 6..9 common).
+let hints: [i64; 10] = [-1, -1, -1, -1, -1, -1, -1, -1, -1, -1]
+
+let nowId = -1.0
+let prevId = -1.0
+let nowV: [f64; 6] = [-1.0, -1.0, -1.0, -1.0, -1.0, -1.0]
+let prevV: [f64; 6] = [-1.0, -1.0, -1.0, -1.0, -1.0, -1.0]
+let nowD: [f64; 4] = [-1.0, -1.0, -1.0, -1.0]
+let prevD: [f64; 4] = [-1.0, -1.0, -1.0, -1.0]
+
 let lastIgt = 0.0
 let frozenIgt = 0.0
 let isFrozen = false
 
-// ---------------------------------------------------------------- state
-
 state "ufo50.exe" {
-    igt: f64? = readIgt();
-    progress: f64? = readMasVar(3);
-    gameState: f64? = readMasVar(4);
+    _unused: f64? = None;
 }
 
 // ---------------------------------------------------------------- memory helpers
-
-/// Returns the first live instance of the object whose properties are at `prop`.
-/// The run ends when the button is pressed on the victory screen: this is the
-/// exact moment the game saves its own time.
-fn runEnded(oldState: f64, state: f64) -> bool {
-    return oldState == stateVictory && state == stateSummary
-}
 
 fn firstInstance(prop: address) -> address? {
     if prop == 0 {
@@ -85,8 +224,22 @@ fn firstInstance(prop: address) -> address? {
     return inst
 }
 
-/// Reads a numeric GameMaker variable from an instance's variable map.
-fn readVar(inst: address, key: i64, which: u32) -> f64? {
+/// Address of the RValue stored at one hash-map slot if the slot holds `key`.
+fn rvalueAtSlot(elems: address, slot: i64, key: i64) -> address? {
+    let slotAddress = elems.offset(slot * 16)
+    let slotKey = process.read<i32>(slotAddress.add(8)) else return None
+    if slotKey as i64 != key {
+        return None
+    }
+    let rvalue = process.read<address>(slotAddress) else return None
+    if rvalue == 0 {
+        return None
+    }
+    return rvalue
+}
+
+/// Finds the RValue of a variable in an instance's variable hash map.
+fn findRValue(inst: address, key: i64, which: u32) -> address? {
     if key < 0 {
         return None
     }
@@ -102,16 +255,15 @@ fn readVar(inst: address, key: i64, which: u32) -> f64? {
     if elems == 0 {
         return None
     }
-
     let hint = hints[which]
     if hint >= 0 && hint <= mask as i64 {
-        let found = valueAtSlot(elems, hint, key)
+        let found = rvalueAtSlot(elems, hint, key)
         if found != None {
             return found
         }
     }
     for i in 0u32..=mask {
-        let found = valueAtSlot(elems, i as i64, key)
+        let found = rvalueAtSlot(elems, i as i64, key)
         if found != None {
             hints[which] = i as i64
             return found
@@ -120,17 +272,8 @@ fn readVar(inst: address, key: i64, which: u32) -> f64? {
     return None
 }
 
-/// Reads the RValue stored at one hash-map slot if the slot holds `key`.
-fn valueAtSlot(elems: address, slot: i64, key: i64) -> f64? {
-    let slotAddress = elems.offset(slot * 16)
-    let slotKey = process.read<i32>(slotAddress.add(8)) else return None
-    if slotKey as i64 != key {
-        return None
-    }
-    let rvalue = process.read<address>(slotAddress) else return None
-    if rvalue == 0 {
-        return None
-    }
+/// Reads a numeric RValue (real, int32, bool, int64).
+fn readNumber(rvalue: address) -> f64? {
     let rawKind = process.read<u32>(rvalue.add(0xC)) else return None
     let kind = rawKind % 0x1000000
     if kind == 0 {
@@ -147,6 +290,57 @@ fn valueAtSlot(elems: address, slot: i64, key: i64) -> f64? {
     return None
 }
 
+fn readVar(inst: address, key: i64, which: u32) -> f64? {
+    let rvalue = findRValue(inst, key, which) else return None
+    return readNumber(rvalue)
+}
+
+/// Reads element `index` of a GameMaker array variable (RValue -> array object
+/// -> data pointer at +8 -> RValues of 0x10 bytes).
+fn readArrayElement(inst: address, key: i64, which: u32, index: u32) -> f64? {
+    let rvalue = findRValue(inst, key, which) else return None
+    let rawKind = process.read<u32>(rvalue.add(0xC)) else return None
+    if rawKind % 0x1000000 != 2 {
+        return None
+    }
+    let array = process.read<address>(rvalue) else return None
+    if array == 0 {
+        return None
+    }
+    let data = process.read<address>(array.add(8)) else return None
+    if data == 0 {
+        return None
+    }
+    return readNumber(data.add(index as u64 * 16))
+}
+
+fn readGameVar(slot: u32) -> f64? {
+    if !activeReady {
+        return None
+    }
+    let inst = firstInstance(activeProp) else return None
+    return readVar(inst, gameKeys[slot], slot)
+}
+
+fn readGameArray(slot: u32, index: u32) -> f64? {
+    if !activeReady {
+        return None
+    }
+    let inst = firstInstance(activeProp) else return None
+    return readArrayElement(inst, gameKeys[slot], slot, index)
+}
+
+fn readCurrentGameId() -> f64? {
+    if !discovered {
+        return None
+    }
+    let globals = process.read<address>(globalsRoot) else return None
+    if globals == 0 {
+        return None
+    }
+    return readVar(globals, commonKeys[3], 9)
+}
+
 fn readIgt() -> f64? {
     if !discovered {
         return None
@@ -156,18 +350,10 @@ fn readIgt() -> f64? {
         return None
     }
     let controller = firstInstance(controllerProp) else return None
-    let previous = readVar(globals, keys[0], 0) else return None
-    let stamp = readVar(globals, keys[1], 1) else return None
-    let total = readVar(controller, keys[2], 2) else return None
+    let previous = readVar(globals, commonKeys[0], 6) else return None
+    let stamp = readVar(globals, commonKeys[1], 7) else return None
+    let total = readVar(controller, commonKeys[2], 8) else return None
     return previous + total / 1000.0 - stamp
-}
-
-fn readMasVar(which: u32) -> f64? {
-    if !discovered {
-        return None
-    }
-    let inst = firstInstance(masProp) else return None
-    return readVar(inst, keys[which], which)
 }
 
 // ---------------------------------------------------------------- discovery
@@ -190,45 +376,43 @@ fn readName(pointer: address) -> String {
     return process.readUtf8(pointer, 8) else ""
 }
 
-/// Finds the string-table indices of every variable name we need.
-/// Returns false if some names are missing (e.g. the game is still booting).
-fn findKeys() -> bool {
-    let table = process.read<address>(stringsRoot) else return false
-    let count = process.read<u32>(stringsRoot.offset(-4)) else return false
-    if table == 0 || count == 0 || count > 0x400000 {
-        return false
-    }
-    let wanted = [
-        "speedRunPrevious",
-        "timeStampSpeedRun",
-        "totalTime",
-        progressVarName,
-        stateVarName,
-    ]
-    for r in 0u32..<5 {
-        keys[r] = -1
-    }
-    let found = 0
-    for i in 0u32..<count {
+/// Looks for wantedNames among string-table entries [from, to).
+fn scanNames(table: address, from: u32, to: u32) {
+    for i in from..<to {
         let pointer = process.read<address>(table.add(i as u64 * 8)) else continue
         if pointer == 0 {
             continue
         }
         let text = readName(pointer)
-        for w in 0u32..<5 {
-            if keys[w] < 0 && text == wanted[w] {
-                keys[w] = i as i64 + keyBase
-                found += 1
+        if text == "" {
+            continue
+        }
+        for w in 0u32..<6 {
+            if wantedNames[w] != "" && foundKeys[w] < 0 && text == wantedNames[w] {
+                foundKeys[w] = i as i64 + keyBase
             }
         }
-        if found == 5 {
-            return true
-        }
     }
-    return found == 5
 }
 
-/// Finds the property block of the named object in the object hash map.
+fn allNamesFound() -> bool {
+    for w in 0u32..<6 {
+        if wantedNames[w] != "" && foundKeys[w] < 0 {
+            return false
+        }
+    }
+    return true
+}
+
+fn clearSearch() {
+    for w in 0u32..<6 {
+        wantedNames[w] = ""
+        foundKeys[w] = -1
+    }
+}
+
+/// Finds the property block of the named object in the object table. Slots hold
+/// the head of a chain; the next object of a chain is at +8.
 fn findObjectProp(name: String) -> address {
     let table = process.read<address>(objectsRoot) else return 0x0
     if table == 0 {
@@ -240,16 +424,12 @@ fn findObjectProp(name: String) -> address {
     if elems == 0 || mask > 0xFFFF || used > 0x40000 {
         return 0x0
     }
-    // The table is indexed by object id and can hold more entries than the
-    // hash mask suggests, so walk max(mask + 1, used) entries.
     let total = mask + 1
     if used > total {
         total = used
     }
-    let seen = 0
     for i in 0u32..<total {
         let head = process.read<address>(elems.add(i as u64 * 16)) else continue
-        // Slots hold the head of a chain; the next object is at +8.
         let object = head
         let steps = 0
         while object != 0 && steps < 512 {
@@ -266,26 +446,42 @@ fn findObjectProp(name: String) -> address {
             if objectName == "" {
                 break
             }
-            seen += 1
-            if seen <= 3 {
-                print(`object sample: slot {i} name '{objectName}'`)
-            }
             if objectName == name {
                 return prop
             }
             object = process.read<address>(object.add(8)) else 0x0
         }
     }
-    print(`object '{name}' not found; objects seen: {seen}, mask: {mask}, used: {used}`)
     return 0x0
+}
+
+fn currentGameIndex() -> i64 {
+    let id = readCurrentGameId() else return -1
+    for i in 0u32..<games.length() {
+        if games[i].id as f64 == id {
+            return i as i64
+        }
+    }
+    return -1
+}
+
+fn gameName(id: f64) -> String {
+    if id >= 0.0 && (id as u32) < gameNames.length() {
+        return gameNames[id as u32]
+    }
+    return "Unknown"
 }
 
 onAttach {
     discovered = false
-    for i in 0u32..<5 {
-        keys[i] = -1
+    activeIdx = -1
+    activeReady = false
+    activeProp = 0x0
+    for i in 0u32..<10 {
         hints[i] = -1
     }
+    nowId = -1.0
+    prevId = -1.0
     lastIgt = 0.0
     frozenIgt = 0.0
     isFrozen = false
@@ -300,63 +496,172 @@ onAttach {
     objectsRoot = retry process.readRelative32(objectsSig + 3)
     print(`signatures ok: strings {stringsRoot} globals {globalsRoot} objects {objectsRoot}`)
 
-    // The runner fills these tables while the game boots, so keep trying.
+    // Common variables (the runner fills its tables while the game boots).
     while true {
-        if findKeys() {
-            print(`variable keys: {keys[0]} {keys[1]} {keys[2]} {keys[3]} {keys[4]}`)
+        clearSearch()
+        wantedNames[0] = "speedRunPrevious"
+        wantedNames[1] = "timeStampSpeedRun"
+        wantedNames[2] = "totalTime"
+        wantedNames[3] = "currGameID"
+        let table = retry process.read<address>(stringsRoot)
+        let count = retry process.read<u32>(stringsRoot.offset(-4))
+        let from: u32 = 0
+        while from < count {
+            let to = from + 512
+            if to > count {
+                to = count
+            }
+            scanNames(table, from, to)
+            from = to
+            await nextTick()
+        }
+        if allNamesFound() {
+            for i in 0u32..<4 {
+                commonKeys[i] = foundKeys[i]
+            }
             let controller = findObjectProp("oController")
-            let mas = findObjectProp(masObjectName)
-            if controller != 0 && mas != 0 {
+            if controller != 0 {
                 controllerProp = controller
-                masProp = mas
                 break
             }
-            print("object not found yet")
+            print("oController not found yet")
         } else {
-            print("variable names not found yet")
+            print("common variable names not found yet")
         }
         for _i in 0u32..<120 {
             await nextTick()
         }
     }
     discovered = true
-    print("discovery complete")
+    print("common discovery complete")
 }
 
-// ---------------------------------------------------------------- timer logic
+// ---------------------------------------------------------------- per-tick update
+
+/// Incremental resolution of the running game's variables (runs inside
+/// whileAttached, a slice of the string table per tick, so nothing stalls).
+let resolving = false
+let scanPos: u32 = 0
+let retryWait: i64 = 0
+let failures = 0
+
+fn followGame() {
+    let idx = currentGameIndex()
+    if idx != activeIdx {
+        activeIdx = idx
+        activeReady = false
+        resolving = false
+        retryWait = 0
+        failures = 0
+        for i in 0u32..<6 {
+            hints[i] = -1
+        }
+        if idx >= 0 {
+            print(`game detected: {gameName(games[idx as u32].id as f64)}`)
+        } else {
+            print("no supported game running")
+        }
+    }
+    if idx < 0 || activeReady {
+        return
+    }
+    if retryWait > 0 {
+        retryWait -= 1
+        return
+    }
+    let game = games[idx as u32]
+    if !resolving {
+        clearSearch()
+        for i in 0u32..<6 {
+            if i < game.vars.length() {
+                wantedNames[i] = game.vars[i]
+            }
+        }
+        scanPos = 0
+        resolving = true
+        return
+    }
+    let table = process.read<address>(stringsRoot) else return
+    let count = process.read<u32>(stringsRoot.offset(-4)) else return
+    if scanPos < count {
+        let to = scanPos + 512
+        if to > count {
+            to = count
+        }
+        scanNames(table, scanPos, to)
+        scanPos = to
+        return
+    }
+    resolving = false
+    let prop = findObjectProp(game.object)
+    if allNamesFound() && prop != 0 {
+        for i in 0u32..<6 {
+            gameKeys[i] = foundKeys[i]
+        }
+        activeProp = prop
+        activeReady = true
+        print("game variables ready")
+    } else {
+        failures += 1
+        if failures == 1 {
+            print(`game '{game.object}' variables/object not found yet`)
+        }
+        retryWait = 120
+    }
+}
 
 whileAttached {
-    let state = current.gameState else -1.0
-    let oldState = old.gameState else -1.0
-
-    // Freeze the in-game time at the moment the run ends.
-    if runEnded(oldState, state) {
-        frozenIgt = current.igt else lastIgt
-        isFrozen = true
+    if !discovered {
+        return
     }
-    if state == stateSetup {
+    followGame()
+
+    for i in 0u32..<6 {
+        prevV[i] = nowV[i]
+    }
+    for i in 0u32..<4 {
+        prevD[i] = nowD[i]
+        nowD[i] = -1.0
+    }
+    prevId = nowId
+
+    nowId = readCurrentGameId() else -1.0
+    for i in 0u32..<6 {
+        nowV[i] = readGameVar(i) else -1.0
+    }
+    gameDerive()
+
+    // A different game (or a not yet readable one) must never look like a change.
+    if nowId != prevId {
+        for i in 0u32..<6 {
+            prevV[i] = nowV[i]
+        }
+        for i in 0u32..<4 {
+            prevD[i] = nowD[i]
+        }
         isFrozen = false
+        setVariable("Game", gameName(nowId))
+    }
+
+    let value = readIgt() else -1.0
+    if value >= 0.0 && !isFrozen {
+        lastIgt = value
+    }
+    if gameStart() {
+        isFrozen = false
+    }
+    if gameRunEnded() {
+        frozenIgt = lastIgt
+        isFrozen = true
     }
 }
 
 start {
-    let state = current.gameState else return false
-    let oldState = old.gameState else return false
-    return oldState == stateSetup && state != stateSetup
+    return gameStart()
 }
 
 split {
-    let oldDay = old.progress else return false
-    let day = current.progress else return false
-    if settings.splitOnDay && day > oldDay {
-        return true
-    }
-    if settings.splitOnVictory {
-        let oldState = old.gameState else return false
-        let state = current.gameState else return false
-        return runEnded(oldState, state)
-    }
-    return false
+    return gameSplit()
 }
 
 isLoading {
@@ -367,6 +672,5 @@ gameTime {
     if isFrozen {
         return Duration.fromMilliseconds(frozenIgt)
     }
-    lastIgt = current.igt else lastIgt
     return Duration.fromMilliseconds(lastIgt)
 }
