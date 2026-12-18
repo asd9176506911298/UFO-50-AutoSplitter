@@ -26,8 +26,11 @@ struct GameDef {
     id: i64,
     /// Object whose instance holds the game's progress variables.
     object: String,
-    /// Variable names, read into slots 0..5 in this order.
+    /// Variable names (of the object's instance), read into slots 0, 1, ...
     vars: [String],
+    /// Names of global variables (global.xxx), read into the slots after `vars`.
+    /// vars + globalVars together can hold at most 6 names.
+    globalVars: [String],
 }
 
 let games = [
@@ -35,11 +38,13 @@ let games = [
         id: 32, // Onion Delivery
         object: "o32_Mas",
         vars: ["dayNumber", "state", "statePortrait", "onionsDelivered"],
+        globalVars: [],
     },
     GameDef {
         id: 11, // Mooncat
         object: "o11_Mas",
         vars: ["state"],
+        globalVars: ["g11_level"],
     },
 ]
 
@@ -65,6 +70,10 @@ settings {
     /// (e.g. after the pause menu's "Reset Game"). Leaving to the library or
     /// pausing never resets.
     "Auto Reset When Into Game's Main Menu will Reset" => autoReset: false,
+    "Mooncat" {
+        /// Every time global.g11_level changes.
+        "Split when the level changes" => mooncat_splitLevel: false,
+    },
     "Onion Delivery" {
         "Split when the day changes" => onion_splitDay: false,
         /// Every time an onion is delivered at a red circle (e.g. 04/05 -> 05/05).
@@ -155,11 +164,25 @@ fn onionRunEnded() -> bool {
 }
 
 // ---- Mooncat (11) --------------------------------------------------------
-// Slots: 0 state. Test version: the run starts when the game's o11_Mas object
-// appears (entering the game).
+// Slots: 0 state (o11_Mas), 1 global.g11_level. Test version: the run starts
+// when the game's o11_Mas object appears (entering the game).
 
 fn mooncatStart() -> bool {
     return prevV[0] < 0.0 && nowV[0] >= 0.0
+}
+
+let mooncatLastLevel = -1.0
+
+/// Shows global.g11_level on the layout as the "Level" variable.
+fn mooncatDerive() {
+    if nowV[1] >= 0.0 && nowV[1] != mooncatLastLevel {
+        mooncatLastLevel = nowV[1]
+        setVariable("g11_level", nowV[1] as i64)
+    }
+}
+
+fn mooncatSplit() -> bool {
+    return settings.mooncat_splitLevel && prevV[1] >= 0.0 && nowV[1] >= 0.0 && nowV[1] != prevV[1]
 }
 
 // ---- dispatch (add one line per game) -------------------------------------
@@ -167,6 +190,9 @@ fn mooncatStart() -> bool {
 fn gameDerive() {
     if nowId == 32.0 {
         onionDerive()
+    }
+    if nowId == 11.0 {
+        mooncatDerive()
     }
 }
 
@@ -183,6 +209,9 @@ fn gameStart() -> bool {
 fn gameSplit() -> bool {
     if nowId == 32.0 {
         return onionSplit()
+    }
+    if nowId == 11.0 {
+        return mooncatSplit()
     }
     return false
 }
@@ -212,6 +241,8 @@ let controllerProp: address = 0x0
 let activeIdx: i64 = -1
 let activeReady = false
 let activeProp: address = 0x0
+/// Slots from this index on are global variables (global.xxx).
+let activeGlobalFrom: u32 = 6
 let gameKeys: [i64; 6] = [-1, -1, -1, -1, -1, -1]
 
 /// Name search scratch space.
@@ -351,6 +382,13 @@ fn readArrayElement(inst: address, key: i64, which: u32, index: u32) -> f64? {
 fn readGameVar(slot: u32) -> f64? {
     if !activeReady {
         return None
+    }
+    if slot >= activeGlobalFrom {
+        let globals = process.read<address>(globalsRoot) else return None
+        if globals == 0 {
+            return None
+        }
+        return readVar(globals, gameKeys[slot], slot)
     }
     let inst = firstInstance(activeProp) else return None
     return readVar(inst, gameKeys[slot], slot)
@@ -511,6 +549,7 @@ onAttach {
     activeIdx = -1
     activeReady = false
     activeProp = 0x0
+    activeGlobalFrom = 6
     for i in 0u32..<10 {
         hints[i] = -1
     }
@@ -613,6 +652,8 @@ fn followGame() {
         for i in 0u32..<6 {
             if i < game.vars.length() {
                 wantedNames[i] = game.vars[i]
+            } else if i - game.vars.length() < game.globalVars.length() {
+                wantedNames[i] = game.globalVars[i - game.vars.length()]
             }
         }
         scanPos = 0
@@ -637,6 +678,7 @@ fn followGame() {
             gameKeys[i] = foundKeys[i]
         }
         activeProp = prop
+        activeGlobalFrom = game.vars.length()
         activeReady = true
         print("game variables ready")
     } else {
