@@ -36,6 +36,11 @@ let games = [
         object: "o32_Mas",
         vars: ["dayNumber", "state", "statePortrait", "onionsDelivered"],
     },
+    GameDef {
+        id: 11, // Mooncat
+        object: "o11_Mas",
+        vars: ["state"],
+    },
 ]
 
 /// Internal ID -> name (for the "Game" variable shown on the layout).
@@ -56,6 +61,10 @@ let gameNames = [
 // ============================================================ 2. SETTINGS
 
 settings {
+    /// Resets the timer when the game's main menu / title page is shown
+    /// (e.g. after the pause menu's "Reset Game"). Leaving to the library or
+    /// pausing never resets.
+    "Auto Reset When Into Game's Main Menu will Reset" => autoReset: false,
     "Onion Delivery" {
         "Split when the day changes" => onion_splitDay: false,
         /// Every time an onion is delivered at a red circle (e.g. 04/05 -> 05/05).
@@ -145,6 +154,14 @@ fn onionRunEnded() -> bool {
     return prevV[1] == onionStateVictory && nowV[1] == onionStateSummary
 }
 
+// ---- Mooncat (11) --------------------------------------------------------
+// Slots: 0 state. Test version: the run starts when the game's o11_Mas object
+// appears (entering the game).
+
+fn mooncatStart() -> bool {
+    return prevV[0] < 0.0 && nowV[0] >= 0.0
+}
+
 // ---- dispatch (add one line per game) -------------------------------------
 
 fn gameDerive() {
@@ -156,6 +173,9 @@ fn gameDerive() {
 fn gameStart() -> bool {
     if nowId == 32.0 {
         return onionStart()
+    }
+    if nowId == 11.0 {
+        return mooncatStart()
     }
     return false
 }
@@ -211,6 +231,11 @@ let prevD: [f64; 4] = [-1.0, -1.0, -1.0, -1.0]
 let lastIgt = 0.0
 let frozenIgt = 0.0
 let isFrozen = false
+/// The shared title screen ("PRESS Z" / main menu) shown when a game is (re)started,
+/// e.g. after the pause menu's "Reset Game". Reaching it resets the timer.
+let titleProp: address = 0x0
+let titleWasShown = false
+let titleAppeared = false
 
 state "ufo50.exe" {
     _unused: f64? = None;
@@ -491,6 +516,8 @@ onAttach {
     }
     nowId = -1.0
     prevId = -1.0
+    titleWasShown = false
+    titleAppeared = false
     lastIgt = 0.0
     frozenIgt = 0.0
     isFrozen = false
@@ -529,11 +556,13 @@ onAttach {
                 commonKeys[i] = foundKeys[i]
             }
             let controller = findObjectProp("oController")
-            if controller != 0 {
+            let title = findObjectProp("oTitleScreens")
+            if controller != 0 && title != 0 {
                 controllerProp = controller
+                titleProp = title
                 break
             }
-            print("oController not found yet")
+            print("oController/oTitleScreens not found yet")
         } else {
             print("common variable names not found yet")
         }
@@ -652,6 +681,10 @@ whileAttached {
         setVariable("Game", gameName(nowId))
     }
 
+    let titleShown = firstInstance(titleProp) != None
+    titleAppeared = titleShown && !titleWasShown && activeIdx >= 0
+    titleWasShown = titleShown
+
     let value = readIgt() else -1.0
     if value >= 0.0 && !isFrozen {
         lastIgt = value
@@ -667,6 +700,18 @@ whileAttached {
 
 start {
     return gameStart()
+}
+
+reset {
+    // Back at the game's title page (pause menu -> Reset Game). Leaving to the
+    // library or pausing does not reset.
+    return settings.autoReset && titleAppeared
+}
+
+onReset {
+    isFrozen = false
+    frozenIgt = 0.0
+    lastIgt = 0.0
 }
 
 split {
