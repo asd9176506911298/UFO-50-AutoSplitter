@@ -76,7 +76,7 @@ settings {
         "Split when the level changes" => mooncat_splitLevel: false,
         /// The boss fight does not change g11_level: split when o11_Mas.state becomes 152
         /// (the black screen after the boss dies, where the game also saves its time).
-        "Boss Finish Split" => mooncat_splitBoss: false,
+        "Boss Finish BlackScreen Split" => mooncat_splitBoss: false,
     },
     "Onion Delivery" {
         "Split when the day changes" => onion_splitDay: false,
