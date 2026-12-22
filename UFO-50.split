@@ -2,6 +2,7 @@
 //   #23 Onion Delivery (internal ID 32)
 //   #13 Mooncat (internal ID 11)
 //   #06 Mortol (internal ID 29)
+//   #17 Campanella (internal ID 3)
 //
 // How it is organised (to add a game, only touch the three marked places):
 //   1. GAMES table        - which object/variables the game needs.
@@ -30,8 +31,12 @@ struct GameDef {
     object: String,
     /// Variable names (of the object's instance), read into slots 0, 1, ...
     vars: [String],
+    /// Optional second object ("" when unused) and its variable names, read into
+    /// the slots right after `vars`.
+    object2: String,
+    vars2: [String],
     /// Names of global variables (global.xxx), read into the slots after `vars`.
-    /// vars + globalVars together can hold at most 6 names.
+    /// vars + vars2 + globalVars together can hold at most 6 names.
     globalVars: [String],
 }
 
@@ -40,18 +45,32 @@ let games = [
         id: 32, // Onion Delivery
         object: "o32_Mas",
         vars: ["dayNumber", "state", "statePortrait", "onionsDelivered"],
+        object2: "",
+        vars2: [],
         globalVars: [],
     },
     GameDef {
         id: 11, // Mooncat
         object: "o11_Mas",
         vars: ["state"],
+        object2: "",
+        vars2: [],
         globalVars: ["g11_level"],
     },
     GameDef {
         id: 29, // Mortol
         object: "o29_Game",
         vars: ["state", "lvl"],
+        object2: "",
+        vars2: [],
+        globalVars: [],
+    },
+    GameDef {
+        id: 3, // Campanella
+        object: "o03_Mas",
+        vars: ["currStage"],
+        object2: "o03_LevelEnd",
+        vars2: ["phase"],
         globalVars: [],
     },
 ]
@@ -86,6 +105,63 @@ settings {
         /// The boss fight does not change g11_level: split when o11_Mas.state becomes 152
         /// (the black screen after the boss dies, where the game also saves its time).
         "Boss Finish Split" => mooncat_splitBoss: false,
+    },
+    "Campanella" {
+        /// o03_LevelEnd.phase becomes 6.
+        "Ending Split" => campanella_splitEnding: false,
+        /// Split when a stage is finished, i.e. o03_Mas.currStage moves on from it.
+        "currStage" {
+            "A-1" => camp_A1: false,
+            "A-2" => camp_A2: false,
+            "A-3" => camp_A3: false,
+            "A-4" => camp_A4: false,
+            "A_Bonus" => camp_A_bonus: false,
+            "A-6" => camp_A6: false,
+            "A-7" => camp_A7: false,
+            "A-8" => camp_A8: false,
+            "A-9" => camp_A9: false,
+            "A_Boss" => camp_A_boss: false,
+            "B-1" => camp_B1: false,
+            "B-2" => camp_B2: false,
+            "B-3" => camp_B3: false,
+            "B-4" => camp_B4: false,
+            "B_Bonus" => camp_B_bonus: false,
+            "B-6" => camp_B6: false,
+            "B-7" => camp_B7: false,
+            "B-8" => camp_B8: false,
+            "B-9" => camp_B9: false,
+            "B_Boss" => camp_B_boss: false,
+            "C-1" => camp_C1: false,
+            "C-2" => camp_C2: false,
+            "C-3" => camp_C3: false,
+            "C-4" => camp_C4: false,
+            "C_Bonus" => camp_C_bonus: false,
+            "C-6" => camp_C6: false,
+            "C-7" => camp_C7: false,
+            "C-8" => camp_C8: false,
+            "C-9" => camp_C9: false,
+            "C_Boss" => camp_C_boss: false,
+            "D-1" => camp_D1: false,
+            "D-2" => camp_D2: false,
+            "D-3" => camp_D3: false,
+            "D-4" => camp_D4: false,
+            "D_Bonus" => camp_D_bonus: false,
+            "D-6" => camp_D6: false,
+            "D-7" => camp_D7: false,
+            "D-8" => camp_D8: false,
+            "D-9" => camp_D9: false,
+            "D_Boss" => camp_D_boss: false,
+            "E-1" => camp_E1: false,
+            "E-2" => camp_E2: false,
+            "E-3" => camp_E3: false,
+            "E-4" => camp_E4: false,
+            "E_Bonus" => camp_E_bonus: false,
+            "E-6" => camp_E6: false,
+            "E-7" => camp_E7: false,
+            "E-8" => camp_E8: false,
+            "E-9" => camp_E9: false,
+            "E_Boss" => camp_E_boss: false,
+        },
     },
     "Mortol" {
         /// o29_Game.state becomes STATE_LEVEL_COMPLETE (4). Skipped on level 11
@@ -246,6 +322,186 @@ fn mortolSplit() -> bool {
     return false
 }
 
+// ---- Campanella (3) -------------------------------------------------------
+// Slots: 0 o03_Mas.currStage, 1 o03_LevelEnd.phase (-1 while that object does
+// not exist). Like Mooncat, the run starts when the game's object appears.
+// currStage 0..49 = A-1 .. E_Boss (A-1 A-2 A-3 A-4 A_Bonus A-6 .. A-9 A_Boss, B-1 ...).
+
+let campanellaPhaseEnding = 6.0
+
+fn campanellaStart() -> bool {
+    return prevV[0] < 0.0 && nowV[0] >= 0.0
+}
+
+/// Is the split setting of this stage on?
+fn campanellaStageEnabled(stage: i64) -> bool {
+    if stage == 0 {
+        return settings.camp_A1
+    }
+    if stage == 1 {
+        return settings.camp_A2
+    }
+    if stage == 2 {
+        return settings.camp_A3
+    }
+    if stage == 3 {
+        return settings.camp_A4
+    }
+    if stage == 4 {
+        return settings.camp_A_bonus
+    }
+    if stage == 5 {
+        return settings.camp_A6
+    }
+    if stage == 6 {
+        return settings.camp_A7
+    }
+    if stage == 7 {
+        return settings.camp_A8
+    }
+    if stage == 8 {
+        return settings.camp_A9
+    }
+    if stage == 9 {
+        return settings.camp_A_boss
+    }
+    if stage == 10 {
+        return settings.camp_B1
+    }
+    if stage == 11 {
+        return settings.camp_B2
+    }
+    if stage == 12 {
+        return settings.camp_B3
+    }
+    if stage == 13 {
+        return settings.camp_B4
+    }
+    if stage == 14 {
+        return settings.camp_B_bonus
+    }
+    if stage == 15 {
+        return settings.camp_B6
+    }
+    if stage == 16 {
+        return settings.camp_B7
+    }
+    if stage == 17 {
+        return settings.camp_B8
+    }
+    if stage == 18 {
+        return settings.camp_B9
+    }
+    if stage == 19 {
+        return settings.camp_B_boss
+    }
+    if stage == 20 {
+        return settings.camp_C1
+    }
+    if stage == 21 {
+        return settings.camp_C2
+    }
+    if stage == 22 {
+        return settings.camp_C3
+    }
+    if stage == 23 {
+        return settings.camp_C4
+    }
+    if stage == 24 {
+        return settings.camp_C_bonus
+    }
+    if stage == 25 {
+        return settings.camp_C6
+    }
+    if stage == 26 {
+        return settings.camp_C7
+    }
+    if stage == 27 {
+        return settings.camp_C8
+    }
+    if stage == 28 {
+        return settings.camp_C9
+    }
+    if stage == 29 {
+        return settings.camp_C_boss
+    }
+    if stage == 30 {
+        return settings.camp_D1
+    }
+    if stage == 31 {
+        return settings.camp_D2
+    }
+    if stage == 32 {
+        return settings.camp_D3
+    }
+    if stage == 33 {
+        return settings.camp_D4
+    }
+    if stage == 34 {
+        return settings.camp_D_bonus
+    }
+    if stage == 35 {
+        return settings.camp_D6
+    }
+    if stage == 36 {
+        return settings.camp_D7
+    }
+    if stage == 37 {
+        return settings.camp_D8
+    }
+    if stage == 38 {
+        return settings.camp_D9
+    }
+    if stage == 39 {
+        return settings.camp_D_boss
+    }
+    if stage == 40 {
+        return settings.camp_E1
+    }
+    if stage == 41 {
+        return settings.camp_E2
+    }
+    if stage == 42 {
+        return settings.camp_E3
+    }
+    if stage == 43 {
+        return settings.camp_E4
+    }
+    if stage == 44 {
+        return settings.camp_E_bonus
+    }
+    if stage == 45 {
+        return settings.camp_E6
+    }
+    if stage == 46 {
+        return settings.camp_E7
+    }
+    if stage == 47 {
+        return settings.camp_E8
+    }
+    if stage == 48 {
+        return settings.camp_E9
+    }
+    if stage == 49 {
+        return settings.camp_E_boss
+    }
+    return false
+}
+
+fn campanellaSplit() -> bool {
+    // Moved on from a stage: split if that stage's setting is on.
+    if prevV[0] >= 0.0 && nowV[0] > prevV[0] && campanellaStageEnabled(prevV[0] as i64) {
+        return true
+    }
+    if settings.campanella_splitEnding
+        && prevV[1] != campanellaPhaseEnding
+        && nowV[1] == campanellaPhaseEnding
+    {
+        return true
+    }
+    return false
+}
+
 // ---- dispatch (add one line per game) -------------------------------------
 
 fn gameDerive() {
@@ -276,6 +532,9 @@ fn gameStart() -> bool {
     if nowId == 29.0 {
         return mortolStart()
     }
+    if nowId == 3.0 {
+        return campanellaStart()
+    }
     return false
 }
 
@@ -291,6 +550,9 @@ fn gameSplit() -> bool {
     }
     if nowId == 29.0 {
         return mortolSplit()
+    }
+    if nowId == 3.0 {
+        return campanellaSplit()
     }
     return false
 }
@@ -331,6 +593,9 @@ let activeReady = false
 let activeProp: address = 0x0
 /// Slots from this index on are global variables (global.xxx).
 let activeGlobalFrom: u32 = 6
+/// Slots from this index on (up to activeGlobalFrom) belong to the second object.
+let activeSecondFrom: u32 = 6
+let activeProp2: address = 0x0
 let gameKeys: [i64; 6] = [-1, -1, -1, -1, -1, -1]
 
 /// Name search scratch space.
@@ -489,6 +754,10 @@ fn readGameVar(slot: u32) -> f64? {
             return None
         }
         return readVar(globals, gameKeys[slot], slot)
+    }
+    if slot >= activeSecondFrom {
+        let inst2 = firstInstance(activeProp2) else return None
+        return readVar(inst2, gameKeys[slot], slot)
     }
     let inst = firstInstance(activeProp) else return None
     return readVar(inst, gameKeys[slot], slot)
@@ -662,6 +931,8 @@ onAttach {
     activeReady = false
     activeProp = 0x0
     activeGlobalFrom = 6
+    activeSecondFrom = 6
+    activeProp2 = 0x0
     for i in 0u32..<11 {
         hints[i] = -1
     }
@@ -767,8 +1038,10 @@ fn followGame() {
         for i in 0u32..<6 {
             if i < game.vars.length() {
                 wantedNames[i] = game.vars[i]
-            } else if i - game.vars.length() < game.globalVars.length() {
-                wantedNames[i] = game.globalVars[i - game.vars.length()]
+            } else if i - game.vars.length() < game.vars2.length() {
+                wantedNames[i] = game.vars2[i - game.vars.length()]
+            } else if i - game.vars.length() - game.vars2.length() < game.globalVars.length() {
+                wantedNames[i] = game.globalVars[i - game.vars.length() - game.vars2.length()]
             }
         }
         scanPos = 0
@@ -788,12 +1061,18 @@ fn followGame() {
     }
     resolving = false
     let prop = findObjectProp(game.object)
-    if allNamesFound() && prop != 0 {
+    let prop2: address = 0x0
+    if game.object2 != "" {
+        prop2 = findObjectProp(game.object2)
+    }
+    if allNamesFound() && prop != 0 && (game.object2 == "" || prop2 != 0) {
         for i in 0u32..<6 {
             gameKeys[i] = foundKeys[i]
         }
         activeProp = prop
-        activeGlobalFrom = game.vars.length()
+        activeProp2 = prop2
+        activeSecondFrom = game.vars.length()
+        activeGlobalFrom = game.vars.length() + game.vars2.length()
         activeReady = true
         print("game variables ready")
     } else {
