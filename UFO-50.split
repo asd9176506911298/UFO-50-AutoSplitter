@@ -1,6 +1,7 @@
 // UFO 50 autosplitter (GameMaker YYC). Currently supports:
 //   #23 Onion Delivery (internal ID 32)
 //   #13 Mooncat (internal ID 11)
+//   #06 Mortol (internal ID 29)
 //
 // How it is organised (to add a game, only touch the three marked places):
 //   1. GAMES table        - which object/variables the game needs.
@@ -47,6 +48,12 @@ let games = [
         vars: ["state"],
         globalVars: ["g11_level"],
     },
+    GameDef {
+        id: 29, // Mortol
+        object: "o29_Game",
+        vars: ["state", "lvl"],
+        globalVars: [],
+    },
 ]
 
 /// Internal ID -> name (for the "Game" variable shown on the layout).
@@ -76,7 +83,14 @@ settings {
         "Split when the level changes" => mooncat_splitLevel: false,
         /// The boss fight does not change g11_level: split when o11_Mas.state becomes 152
         /// (the black screen after the boss dies, where the game also saves its time).
-        "Boss Finish BlackScreen Split" => mooncat_splitBoss: false,
+        "Boss Finish Split" => mooncat_splitBoss: false,
+    },
+    "Mortol" {
+        /// o29_Game.state becomes STATE_LEVEL_COMPLETE (4). Skipped on level 11
+        /// (the last level: the "game ends" split covers it).
+        "Split when a level is completed" => mortol_splitLevel: false,
+        /// o29_Game.state becomes STATE_GAME_ENDING (7).
+        "Split when the game ends" => mortol_splitEnding: false,
     },
     "Onion Delivery" {
         "Split when the day changes" => onion_splitDay: false,
@@ -202,6 +216,34 @@ fn mooncatSplit() -> bool {
     return false
 }
 
+// ---- Mortol (29) ---------------------------------------------------------
+// Slots: 0 o29_Game.state, 1 o29_Game.lvl. Like Mooncat, the run starts when the game's object
+// appears (entering the game).
+
+let mortolStateLevelComplete = 4.0
+let mortolStateGameEnding = 7.0
+let mortolLastLevel = 11.0
+
+fn mortolStart() -> bool {
+    return prevV[0] < 0.0 && nowV[0] >= 0.0
+}
+
+fn mortolSplit() -> bool {
+    if prevV[0] < 0.0 || nowV[0] == prevV[0] {
+        return false
+    }
+    if settings.mortol_splitLevel
+        && nowV[0] == mortolStateLevelComplete
+        && nowV[1] != mortolLastLevel
+    {
+        return true
+    }
+    if settings.mortol_splitEnding && nowV[0] == mortolStateGameEnding {
+        return true
+    }
+    return false
+}
+
 // ---- dispatch (add one line per game) -------------------------------------
 
 fn gameDerive() {
@@ -229,6 +271,9 @@ fn gameStart() -> bool {
     if nowId == 11.0 {
         return mooncatStart()
     }
+    if nowId == 29.0 {
+        return mortolStart()
+    }
     return false
 }
 
@@ -241,6 +286,9 @@ fn gameSplit() -> bool {
     }
     if nowId == 11.0 {
         return mooncatSplit()
+    }
+    if nowId == 29.0 {
+        return mortolSplit()
     }
     return false
 }
