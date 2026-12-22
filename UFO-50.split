@@ -74,6 +74,8 @@ let gameNames = [
 // ============================================================ 2. SETTINGS
 
 settings {
+    /// Starts the timer automatically when a supported game begins.
+    "Auto Start" => autoStart: false,
     /// Resets the timer when the game's main menu / title page is shown
     /// (e.g. after the pause menu's "Reset Game"). Leaving to the library or
     /// pausing never resets.
@@ -859,7 +861,7 @@ whileAttached {
 }
 
 start {
-    return gameStart()
+    return settings.autoStart && gameStart()
 }
 
 reset {
