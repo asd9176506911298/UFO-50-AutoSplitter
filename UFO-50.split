@@ -99,14 +99,21 @@ settings {
     /// (e.g. after the pause menu's "Reset Game"). Leaving to the library or
     /// pausing never resets.
     "Auto Reset When Into Game's Main Menu will Reset" => autoReset: false,
-    "Mooncat" {
+    "6 - Mortol" {
+        /// o29_Game.state becomes STATE_LEVEL_COMPLETE (4). Skipped on level 11
+        /// (the last level: the "game ends" split covers it).
+        "Split when a level is completed" => mortol_splitLevel: false,
+        /// o29_Game.state becomes STATE_GAME_ENDING (7).
+        "Split when the game ends" => mortol_splitEnding: false,
+    },
+    "13 - Mooncat" {
         /// Every time global.g11_level changes.
         "Split when the level changes" => mooncat_splitLevel: false,
         /// The boss fight does not change g11_level: split when o11_Mas.state becomes 152
         /// (the black screen after the boss dies, where the game also saves its time).
         "Boss Finish Split" => mooncat_splitBoss: false,
     },
-    "Campanella" {
+    "17 - Campanella" {
         /// o03_LevelEnd.phase becomes 6.
         "Ending Split" => campanella_splitEnding: false,
         /// Split when a stage is finished, i.e. o03_Mas.currStage moves on from it.
@@ -163,14 +170,7 @@ settings {
             "E_Boss" => camp_E_boss: false,
         },
     },
-    "Mortol" {
-        /// o29_Game.state becomes STATE_LEVEL_COMPLETE (4). Skipped on level 11
-        /// (the last level: the "game ends" split covers it).
-        "Split when a level is completed" => mortol_splitLevel: false,
-        /// o29_Game.state becomes STATE_GAME_ENDING (7).
-        "Split when the game ends" => mortol_splitEnding: false,
-    },
-    "Onion Delivery" {
+    "23 - Onion Delivery" {
         "Split when the day changes" => onion_splitDay: false,
         /// Every time an onion is delivered at a red circle (e.g. 04/05 -> 05/05).
         "Split when delivering an onion (red circle)" => onion_splitDelivery: false,
