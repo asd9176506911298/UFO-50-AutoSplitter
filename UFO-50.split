@@ -5,6 +5,7 @@
 //   #06 Mortol (internal ID 29)
 //   #30 Rock On! Island (internal ID 44)
 //   #35 Campanella 2 (internal ID 38)
+//   #46 Combatants (internal ID 25)
 //   #17 Campanella (internal ID 3)
 //
 // How it is organised (to add a game, only touch the three marked places):
@@ -64,6 +65,14 @@ let games = [
         id: 27, // Magic Garden
         object: "o27__Game",
         vars: ["state", "savedTotal"],
+        object2: "",
+        vars2: [],
+        globalVars: [],
+    },
+    GameDef {
+        id: 25, // Combatants
+        object: "o25__Game",
+        vars: ["substate"],
         object2: "",
         vars2: [],
         globalVars: [],
@@ -235,6 +244,10 @@ settings {
         "CREPELIA I" => camp2_12: false,
         "CREPELIA II" => camp2_13: false,
         "CREPELIA III" => camp2_14: false,
+    },
+    "46 - Combatants" {
+        /// o25__Game.substate becomes 100 (mission success).
+        "Mission Success Split" => combatants_splitSuccess: false,
     },
 }
 
@@ -448,6 +461,23 @@ fn campanella2LevelEnabled(level: i64) -> bool {
 fn campanella2Split() -> bool {
     // Moved on from a map: split if that map's setting is on.
     return prevV[1] >= 0.0 && nowV[1] > prevV[1] && campanella2LevelEnabled(prevV[1] as i64)
+}
+
+// ---- Combatants (25) -------------------------------------------------------
+// Slots: 0 o25__Game.substate. Like Mooncat, the run starts when the game's
+// object appears (entering the game).
+
+let combatantsSubstateSuccess = 100.0
+
+fn combatantsStart() -> bool {
+    return prevV[0] < 0.0 && nowV[0] >= 0.0
+}
+
+fn combatantsSplit() -> bool {
+    return settings.combatants_splitSuccess
+        && prevV[0] >= 0.0
+        && prevV[0] != combatantsSubstateSuccess
+        && nowV[0] == combatantsSubstateSuccess
 }
 
 // ---- Rock On! Island (44) -------------------------------------------------
@@ -705,6 +735,9 @@ fn gameStart() -> bool {
     if nowId == 27.0 {
         return magicStart()
     }
+    if nowId == 25.0 {
+        return combatantsStart()
+    }
     if nowId == 38.0 {
         return campanella2Start()
     }
@@ -732,6 +765,9 @@ fn gameSplit() -> bool {
     }
     if nowId == 27.0 {
         return magicSplit()
+    }
+    if nowId == 25.0 {
+        return combatantsSplit()
     }
     if nowId == 38.0 {
         return campanella2Split()
