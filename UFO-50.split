@@ -3,6 +3,7 @@
 //   #13 Mooncat (internal ID 11)
 //   #05 Magic Garden (internal ID 27)
 //   #06 Mortol (internal ID 29)
+//   #25 Party House (internal ID 36)
 //   #30 Rock On! Island (internal ID 44)
 //   #35 Campanella 2 (internal ID 38)
 //   #46 Combatants (internal ID 25)
@@ -73,6 +74,14 @@ let games = [
         id: 25, // Combatants
         object: "o25__Game",
         vars: ["substate"],
+        object2: "",
+        vars2: [],
+        globalVars: [],
+    },
+    GameDef {
+        id: 36, // Party House
+        object: "o36_Game",
+        vars: ["state"],
         object2: "",
         vars2: [],
         globalVars: [],
@@ -222,6 +231,10 @@ settings {
         "Split when end popup Day1~7 Total menu" => onion_splitEnd: false,
         /// Every time the total number of delivered onions (all days) reaches a multiple of 10.
         "Split for every 10 onions delivered" => onion_splitEvery10: false,
+    },
+    "25 - Party House" {
+        /// o36_Game.state becomes STATE_WIN (6).
+        "Split when the game is won" => partyhouse_splitWin: false,
     },
     "30 - Rock On! Island" {
         /// o44__Game.substate becomes 100 (YOU WIN).
@@ -461,6 +474,23 @@ fn campanella2LevelEnabled(level: i64) -> bool {
 fn campanella2Split() -> bool {
     // Moved on from a map: split if that map's setting is on.
     return prevV[1] >= 0.0 && nowV[1] > prevV[1] && campanella2LevelEnabled(prevV[1] as i64)
+}
+
+// ---- Party House (36) ------------------------------------------------------
+// Slots: 0 o36_Game.state. Like Mooncat, the run starts when the game's object
+// appears (entering the game).
+
+let partyhouseStateWin = 6.0
+
+fn partyhouseStart() -> bool {
+    return prevV[0] < 0.0 && nowV[0] >= 0.0
+}
+
+fn partyhouseSplit() -> bool {
+    return settings.partyhouse_splitWin
+        && prevV[0] >= 0.0
+        && prevV[0] != partyhouseStateWin
+        && nowV[0] == partyhouseStateWin
 }
 
 // ---- Combatants (25) -------------------------------------------------------
@@ -738,6 +768,9 @@ fn gameStart() -> bool {
     if nowId == 25.0 {
         return combatantsStart()
     }
+    if nowId == 36.0 {
+        return partyhouseStart()
+    }
     if nowId == 38.0 {
         return campanella2Start()
     }
@@ -768,6 +801,9 @@ fn gameSplit() -> bool {
     }
     if nowId == 25.0 {
         return combatantsSplit()
+    }
+    if nowId == 36.0 {
+        return partyhouseSplit()
     }
     if nowId == 38.0 {
         return campanella2Split()
