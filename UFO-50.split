@@ -4,6 +4,7 @@
 //   #05 Magic Garden (internal ID 27)
 //   #06 Mortol (internal ID 29)
 //   #30 Rock On! Island (internal ID 44)
+//   #35 Campanella 2 (internal ID 38)
 //   #17 Campanella (internal ID 3)
 //
 // How it is organised (to add a game, only touch the three marked places):
@@ -66,6 +67,14 @@ let games = [
         object2: "",
         vars2: [],
         globalVars: [],
+    },
+    GameDef {
+        id: 38, // Campanella 2
+        object: "o38_Mas",
+        vars: ["state"],
+        object2: "",
+        vars2: [],
+        globalVars: ["g38_level"],
     },
     GameDef {
         id: 44, // Rock On! Island
@@ -208,6 +217,24 @@ settings {
     "30 - Rock On! Island" {
         /// o44__Game.substate becomes 100 (YOU WIN).
         "You Win Split" => rockon_splitWin: false,
+    },
+    "35 - Campanella 2" {
+        /// Split when a map is finished, i.e. global.g38_level moves on from it.
+        "BURROWS I" => camp2_0: false,
+        "BURROWS II" => camp2_1: false,
+        "MOIRE WOODS I" => camp2_2: false,
+        "MOIRE WOODS II" => camp2_3: false,
+        "THE RINK I" => camp2_4: false,
+        "THE RINK II" => camp2_5: false,
+        "VAALPOLIS I" => camp2_6: false,
+        "VAALPOLIS II" => camp2_7: false,
+        "GUT I" => camp2_8: false,
+        "GUT II" => camp2_9: false,
+        "TEMPLE GROUNDS I" => camp2_10: false,
+        "TEMPLE GROUNDS II" => camp2_11: false,
+        "CREPELIA I" => camp2_12: false,
+        "CREPELIA II" => camp2_13: false,
+        "CREPELIA III" => camp2_14: false,
     },
 }
 
@@ -357,6 +384,70 @@ fn magicSplit() -> bool {
         return true
     }
     return false
+}
+
+// ---- Campanella 2 (38) ----------------------------------------------------
+// Slots: 0 o38_Mas.state, 1 global.g38_level. Like Mooncat, the run starts when the
+// game's object appears (entering the game).
+// g38_level 0..14 = BURROWS I, BURROWS II, MOIRE WOODS I, ... CREPELIA III.
+
+fn campanella2Start() -> bool {
+    return prevV[0] < 0.0 && nowV[0] >= 0.0
+}
+
+/// Is the split setting of this map on?
+fn campanella2LevelEnabled(level: i64) -> bool {
+    if level == 0 {
+        return settings.camp2_0
+    }
+    if level == 1 {
+        return settings.camp2_1
+    }
+    if level == 2 {
+        return settings.camp2_2
+    }
+    if level == 3 {
+        return settings.camp2_3
+    }
+    if level == 4 {
+        return settings.camp2_4
+    }
+    if level == 5 {
+        return settings.camp2_5
+    }
+    if level == 6 {
+        return settings.camp2_6
+    }
+    if level == 7 {
+        return settings.camp2_7
+    }
+    if level == 8 {
+        return settings.camp2_8
+    }
+    if level == 9 {
+        return settings.camp2_9
+    }
+    if level == 10 {
+        return settings.camp2_10
+    }
+    if level == 11 {
+        return settings.camp2_11
+    }
+    if level == 12 {
+        return settings.camp2_12
+    }
+    if level == 13 {
+        return settings.camp2_13
+    }
+    if level == 14 {
+        return settings.camp2_14
+    }
+    return false
+}
+
+fn campanella2Split() -> bool {
+    // Moved on from a map: split if that map's setting is on.
+    return prevV[1] >= 0.0 && nowV[1] > prevV[1] && campanella2LevelEnabled(prevV[1] as i64)
 }
 
 // ---- Rock On! Island (44) -------------------------------------------------
@@ -614,6 +705,9 @@ fn gameStart() -> bool {
     if nowId == 27.0 {
         return magicStart()
     }
+    if nowId == 38.0 {
+        return campanella2Start()
+    }
     if nowId == 44.0 {
         return rockonStart()
     }
@@ -638,6 +732,9 @@ fn gameSplit() -> bool {
     }
     if nowId == 27.0 {
         return magicSplit()
+    }
+    if nowId == 38.0 {
+        return campanella2Split()
     }
     if nowId == 44.0 {
         return rockonSplit()
