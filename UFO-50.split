@@ -1,6 +1,7 @@
 // UFO 50 autosplitter (GameMaker YYC). Currently supports:
 //   #23 Onion Delivery (internal ID 32)
 //   #13 Mooncat (internal ID 11)
+//   #05 Magic Garden (internal ID 27)
 //   #06 Mortol (internal ID 29)
 //   #17 Campanella (internal ID 3)
 //
@@ -58,6 +59,14 @@ let games = [
         globalVars: ["g11_level"],
     },
     GameDef {
+        id: 27, // Magic Garden
+        object: "o27__Game",
+        vars: ["state", "savedTotal"],
+        object2: "",
+        vars2: [],
+        globalVars: [],
+    },
+    GameDef {
         id: 29, // Mortol
         object: "o29_Game",
         vars: ["state", "lvl"],
@@ -99,6 +108,14 @@ settings {
     /// (e.g. after the pause menu's "Reset Game"). Leaving to the library or
     /// pausing never resets.
     "Auto Reset When Into Game's Main Menu will Reset" => autoReset: false,
+    "5 - Magic Garden" {
+        /// o27__Game.savedTotal reaches 50 / 100 / 150.
+        "Finish Amount Split 50" => magic_split50: false,
+        "Finish Amount Split 100" => magic_split100: false,
+        "Finish Amount Split 150" => magic_split150: false,
+        /// o27__Game.state becomes 100 (YOU WIN).
+        "You Win Split" => magic_splitWin: false,
+    },
     "6 - Mortol" {
         /// o29_Game.state becomes STATE_LEVEL_COMPLETE (4). Skipped on level 11
         /// (the last level: the "game ends" split covers it).
@@ -289,6 +306,41 @@ fn mooncatSplit() -> bool {
         return true
     }
     if settings.mooncat_splitBoss && mooncatRunEnded() {
+        return true
+    }
+    return false
+}
+
+// ---- Magic Garden (27) ----------------------------------------------------
+// Slots: 0 o27__Game.state, 1 o27__Game.savedTotal. Like Mooncat, the run starts
+// when the game's object appears (entering the game).
+
+let magicStateWin = 100.0
+
+fn magicStart() -> bool {
+    return prevV[0] < 0.0 && nowV[0] >= 0.0
+}
+
+/// savedTotal went from below `amount` to `amount` or more.
+fn magicReached(amount: f64) -> bool {
+    return prevV[1] >= 0.0 && prevV[1] < amount && nowV[1] >= amount
+}
+
+fn magicSplit() -> bool {
+    if settings.magic_split50 && magicReached(50.0) {
+        return true
+    }
+    if settings.magic_split100 && magicReached(100.0) {
+        return true
+    }
+    if settings.magic_split150 && magicReached(150.0) {
+        return true
+    }
+    if settings.magic_splitWin
+        && prevV[0] >= 0.0
+        && prevV[0] != magicStateWin
+        && nowV[0] == magicStateWin
+    {
         return true
     }
     return false
@@ -529,6 +581,9 @@ fn gameStart() -> bool {
     if nowId == 11.0 {
         return mooncatStart()
     }
+    if nowId == 27.0 {
+        return magicStart()
+    }
     if nowId == 29.0 {
         return mortolStart()
     }
@@ -547,6 +602,9 @@ fn gameSplit() -> bool {
     }
     if nowId == 11.0 {
         return mooncatSplit()
+    }
+    if nowId == 27.0 {
+        return magicSplit()
     }
     if nowId == 29.0 {
         return mortolSplit()
