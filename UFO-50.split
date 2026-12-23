@@ -3,6 +3,7 @@
 //   #13 Mooncat (internal ID 11)
 //   #05 Magic Garden (internal ID 27)
 //   #06 Mortol (internal ID 29)
+//   #30 Rock On! Island (internal ID 44)
 //   #17 Campanella (internal ID 3)
 //
 // How it is organised (to add a game, only touch the three marked places):
@@ -62,6 +63,14 @@ let games = [
         id: 27, // Magic Garden
         object: "o27__Game",
         vars: ["state", "savedTotal"],
+        object2: "",
+        vars2: [],
+        globalVars: [],
+    },
+    GameDef {
+        id: 44, // Rock On! Island
+        object: "o44__Game",
+        vars: ["substate"],
         object2: "",
         vars2: [],
         globalVars: [],
@@ -195,6 +204,10 @@ settings {
         "Split when end popup Day1~7 Total menu" => onion_splitEnd: false,
         /// Every time the total number of delivered onions (all days) reaches a multiple of 10.
         "Split for every 10 onions delivered" => onion_splitEvery10: false,
+    },
+    "30 - Rock On! Island" {
+        /// o44__Game.substate becomes 100 (YOU WIN).
+        "You Win Split" => rockon_splitWin: false,
     },
 }
 
@@ -344,6 +357,23 @@ fn magicSplit() -> bool {
         return true
     }
     return false
+}
+
+// ---- Rock On! Island (44) -------------------------------------------------
+// Slots: 0 o44__Game.substate. Like Mooncat, the run starts when the game's
+// object appears (entering the game).
+
+let rockonSubstateWin = 100.0
+
+fn rockonStart() -> bool {
+    return prevV[0] < 0.0 && nowV[0] >= 0.0
+}
+
+fn rockonSplit() -> bool {
+    return settings.rockon_splitWin
+        && prevV[0] >= 0.0
+        && prevV[0] != rockonSubstateWin
+        && nowV[0] == rockonSubstateWin
 }
 
 // ---- Mortol (29) ---------------------------------------------------------
@@ -584,6 +614,9 @@ fn gameStart() -> bool {
     if nowId == 27.0 {
         return magicStart()
     }
+    if nowId == 44.0 {
+        return rockonStart()
+    }
     if nowId == 29.0 {
         return mortolStart()
     }
@@ -605,6 +638,9 @@ fn gameSplit() -> bool {
     }
     if nowId == 27.0 {
         return magicSplit()
+    }
+    if nowId == 44.0 {
+        return rockonSplit()
     }
     if nowId == 29.0 {
         return mortolSplit()
